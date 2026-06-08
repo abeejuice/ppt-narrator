@@ -1,0 +1,28 @@
+{% extends "_base.html" %}
+{% block body %}
+<h1>Review narration scripts</h1>
+<p class="muted">Edit any script before it's converted to speech &mdash; this is
+your chance to fix wording, tone, or anything the AI misread, without burning
+TTS calls on drafts you'd change anyway.</p>
+
+<form id="reviewForm" action="/review/{{ job_id }}" method="post">
+  {% for row in rows %}
+  <div class="slide-row">
+    <img src="{{ row.image_url }}" alt="Slide {{ row.index + 1 }}">
+    <textarea name="script_{{ row.index }}">{{ row.script }}</textarea>
+  </div>
+  {% endfor %}
+  <button type="submit">Generate narration audio &amp; build outputs</button>
+</form>
+
+<div id="spinner">
+  <p>Synthesizing speech, embedding audio into the deck, and building the web
+  player&hellip; this can take a few minutes.</p>
+</div>
+
+<script>
+  document.getElementById('reviewForm').addEventListener('submit', () => {
+    document.getElementById('spinner').classList.add('active');
+  });
+</script>
+{% endblock %}

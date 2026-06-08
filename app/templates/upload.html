@@ -1,0 +1,24 @@
+{% extends "_base.html" %}
+{% block body %}
+<h1>PPT Narrator</h1>
+<p class="muted">Upload a .pptx and get back a narrated version: an AI drafts a script
+per slide (it sees the slide image, so it can describe charts and photos too),
+you review/edit, then it generates audio and produces a narrated .pptx plus a
+web player.</p>
+
+<form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data">
+  <input type="file" name="file" accept=".pptx" required>
+  <button type="submit">Upload &amp; draft narration</button>
+</form>
+
+<div id="spinner">
+  <p>Rendering slides and drafting narration with GPT-4o&hellip; this can take a
+  minute or two depending on slide count.</p>
+</div>
+
+<script>
+  document.getElementById('uploadForm').addEventListener('submit', () => {
+    document.getElementById('spinner').classList.add('active');
+  });
+</script>
+{% endblock %}

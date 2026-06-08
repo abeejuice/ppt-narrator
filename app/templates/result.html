@@ -1,0 +1,18 @@
+{% extends "_base.html" %}
+{% block body %}
+<h1>Done!</h1>
+<p>Your narrated version of <strong>{{ original_name }}</strong> is ready.</p>
+
+<p>
+  <a class="btn" href="/download/{{ job_id }}">Download narrated .pptx</a>
+  &nbsp;
+  <a class="btn" href="{{ player_url }}">Open web player</a>
+</p>
+
+<p class="muted">The downloaded deck has narration embedded per slide and will
+auto-advance when each clip finishes &mdash; open it in PowerPoint or Keynote
+and start the slideshow. The web player works in any browser and pairs each
+slide image with its audio clip.</p>
+
+<p><a href="/">&larr; Narrate another deck</a></p>
+{% endblock %}
