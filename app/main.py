@@ -1,19 +1,19 @@
 """FastAPI app wiring the upload -> draft -> review -> synthesize -> output pipeline.
 
-Runs synchronously (with a spinner on the client side) -- this is a personal,
-occasional-use tool, so a job queue would be pure overhead. Job state lives in
-an in-memory dict keyed by UUID; each job gets its own working directory under
-jobs/.
+Each pipeline stage runs in a background thread so the browser can poll for
+real-time per-step progress. Job state lives in an in-memory dict keyed by UUID;
+each job gets its own working directory under jobs/.
 """
 import os
 import secrets
 import shutil
+import threading
 import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -30,21 +30,18 @@ JOBS_DIR.mkdir(exist_ok=True)
 app = FastAPI(title="PPT Narrator")
 templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))
 app.mount("/jobs", StaticFiles(directory=str(JOBS_DIR)), name="jobs")
+app.mount("/static", StaticFiles(directory=str(BASE_DIR / "app" / "static")), name="static")
 
 _client = OpenAI()
 
-# job_id -> {stage, original_name, slides, png_paths, scripts, clips, ...}
+# job_id -> {stage, original_name, slides, png_paths, scripts, clips, progress, ...}
 JOBS = {}
 
 _security = HTTPBasic()
 
 
 def _require_auth(credentials: HTTPBasicCredentials = Depends(_security)):
-    """Gate every page behind a single shared password (set via APP_PASSWORD).
-
-    Hosting this publicly without a check would let anyone burn through the
-    OpenAI API budget; a full user system would be overkill for a personal tool.
-    """
+    """Gate every page behind a single shared password (set via APP_PASSWORD)."""
     app_password = os.environ["APP_PASSWORD"]
     if not secrets.compare_digest(credentials.password, app_password):
         raise HTTPException(
@@ -57,6 +54,77 @@ def _require_auth(credentials: HTTPBasicCredentials = Depends(_security)):
 def _job_dir(job_id):
     return JOBS_DIR / job_id
 
+
+# ---------------------------------------------------------------------------
+# Background pipeline functions (run in daemon threads)
+# ---------------------------------------------------------------------------
+
+def _run_upload_pipeline(job_id):
+    job = JOBS[job_id]
+    job_dir = _job_dir(job_id)
+    try:
+        job["progress"] = {"step": "rendering", "message": "Rendering slides…"}
+        png_paths = slide_renderer.render_slides_to_png(
+            job["upload_path"], job_dir / "slides"
+        )
+        slides = job["slides"]
+        scripts = []
+        for i, slide in enumerate(slides):
+            job["progress"] = {
+                "step": "drafting",
+                "message": f"Drafting narration for slide {i + 1} of {len(slides)}…",
+                "current": i + 1,
+                "total": len(slides),
+            }
+            scripts.append(
+                narration_generator.draft_narration(_client, slide, png_paths[slide["index"]])
+            )
+        job["png_paths"] = png_paths
+        job["scripts"] = scripts
+        job["stage"] = "review"
+        job["progress"] = {"step": "done"}
+    except Exception as e:
+        job["stage"] = "error"
+        job["progress"] = {"step": "error", "message": str(e)}
+
+
+def _run_synthesis_pipeline(job_id):
+    job = JOBS[job_id]
+    job_dir = _job_dir(job_id)
+    try:
+        scripts = job["scripts"]
+        clips = []
+        for i, script in enumerate(scripts):
+            job["progress"] = {
+                "step": "synthesizing",
+                "message": f"Synthesizing audio for slide {i + 1} of {len(scripts)}…",
+                "current": i + 1,
+                "total": len(scripts),
+            }
+            clips.append(tts_generator.synthesize_one(_client, script, i, job_dir / "audio"))
+
+        job["progress"] = {"step": "embedding", "message": "Embedding narration into deck…"}
+        narrated_path = job_dir / "narrated.pptx"
+        pptx_embedder.embed_narration(job["upload_path"], clips, narrated_path)
+
+        job["progress"] = {"step": "building", "message": "Building web player…"}
+        player_builder.build_player(
+            job["png_paths"], clips, job_dir / "player", f"/result/{job_id}"
+        )
+
+        job["clips"] = clips
+        job["narrated_path"] = narrated_path
+        job["player_url"] = f"/jobs/{job_id}/player/index.html"
+        job["stage"] = "done"
+        job["progress"] = {"step": "done"}
+    except Exception as e:
+        job["stage"] = "error"
+        job["progress"] = {"step": "error", "message": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request, _auth: None = Depends(_require_auth)):
@@ -74,23 +142,47 @@ async def upload(file: UploadFile = File(...), _auth: None = Depends(_require_au
         shutil.copyfileobj(file.file, out)
 
     slides = pptx_parser.extract_slides(upload_path)
-    png_paths = slide_renderer.render_slides_to_png(upload_path, job_dir / "slides")
-    scripts = narration_generator.draft_all(_client, slides, png_paths)
 
     JOBS[job_id] = {
-        "stage": "review",
+        "stage": "uploading",
         "original_name": file.filename,
         "upload_path": upload_path,
         "slides": slides,
-        "png_paths": png_paths,
-        "scripts": scripts,
+        "progress": {"step": "rendering", "message": "Rendering slides…"},
     }
-    return RedirectResponse(url=f"/review/{job_id}", status_code=303)
+
+    thread = threading.Thread(target=_run_upload_pipeline, args=(job_id,), daemon=True)
+    thread.start()
+
+    return RedirectResponse(url=f"/uploading/{job_id}", status_code=303)
+
+
+@app.get("/uploading/{job_id}", response_class=HTMLResponse)
+def uploading(request: Request, job_id: str, _auth: None = Depends(_require_auth)):
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["stage"] == "review":
+        return RedirectResponse(url=f"/review/{job_id}")
+    return templates.TemplateResponse(
+        request, "uploading.html",
+        {"job_id": job_id, "total_slides": len(job["slides"])}
+    )
+
+
+@app.get("/status/{job_id}")
+def job_status(job_id: str, _auth: None = Depends(_require_auth)):
+    job = JOBS.get(job_id)
+    if not job:
+        return JSONResponse({"stage": "not_found"})
+    return JSONResponse({"stage": job["stage"], "progress": job.get("progress", {})})
 
 
 @app.get("/review/{job_id}", response_class=HTMLResponse)
 def review(request: Request, job_id: str, _auth: None = Depends(_require_auth)):
-    job = JOBS[job_id]
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found — the server may have restarted. Please upload your file again.")
     rows = [
         {
             "index": i,
@@ -106,33 +198,47 @@ def review(request: Request, job_id: str, _auth: None = Depends(_require_auth)):
 
 @app.post("/review/{job_id}")
 async def submit_review(request: Request, job_id: str, _auth: None = Depends(_require_auth)):
-    job = JOBS[job_id]
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found — the server may have restarted. Please upload your file again.")
     form = await request.form()
 
     edited_scripts = []
     for i in range(len(job["slides"])):
         edited_scripts.append((form.get(f"script_{i}") or "").strip())
     job["scripts"] = edited_scripts
+    job["stage"] = "processing"
+    job["progress"] = {
+        "step": "synthesizing",
+        "message": "Starting synthesis…",
+        "current": 0,
+        "total": len(edited_scripts),
+    }
 
-    job_dir = _job_dir(job_id)
+    thread = threading.Thread(target=_run_synthesis_pipeline, args=(job_id,), daemon=True)
+    thread.start()
 
-    clips = tts_generator.synthesize(_client, job["scripts"], job_dir / "audio")
-    job["clips"] = clips
+    return RedirectResponse(url=f"/processing/{job_id}", status_code=303)
 
-    narrated_path = job_dir / "narrated.pptx"
-    pptx_embedder.embed_narration(job["upload_path"], clips, narrated_path)
-    job["narrated_path"] = narrated_path
 
-    player_builder.build_player(job["png_paths"], clips, job_dir / "player", f"/result/{job_id}")
-    job["player_url"] = f"/jobs/{job_id}/player/index.html"
-
-    job["stage"] = "done"
-    return RedirectResponse(url=f"/result/{job_id}", status_code=303)
+@app.get("/processing/{job_id}", response_class=HTMLResponse)
+def processing(request: Request, job_id: str, _auth: None = Depends(_require_auth)):
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["stage"] == "done":
+        return RedirectResponse(url=f"/result/{job_id}")
+    return templates.TemplateResponse(
+        request, "processing.html",
+        {"job_id": job_id, "total_slides": len(job["slides"])}
+    )
 
 
 @app.get("/result/{job_id}", response_class=HTMLResponse)
 def result(request: Request, job_id: str, _auth: None = Depends(_require_auth)):
-    job = JOBS[job_id]
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found — the server may have restarted. Please upload your file again.")
     return templates.TemplateResponse(
         request,
         "result.html",
@@ -146,6 +252,8 @@ def result(request: Request, job_id: str, _auth: None = Depends(_require_auth)):
 
 @app.get("/download/{job_id}")
 def download(job_id: str, _auth: None = Depends(_require_auth)):
-    job = JOBS[job_id]
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found — the server may have restarted. Please upload your file again.")
     download_name = f"narrated_{job['original_name']}"
     return FileResponse(job["narrated_path"], filename=download_name)

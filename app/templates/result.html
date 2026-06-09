@@ -1,18 +1,27 @@
 {% extends "_base.html" %}
 {% block body %}
-<h1>Done!</h1>
-<p>Your narrated version of <strong>{{ original_name }}</strong> is ready.</p>
+<div class="card" style="max-width:580px;">
+  <img src="/static/brand/icons/winner.svg" alt="" class="result-icon">
+  <h1>Your narration is ready!</h1>
+  <p class="muted">
+    <strong>{{ original_name }}</strong> has been narrated and is ready to download or present.
+  </p>
 
-<p>
-  <a class="btn" href="/download/{{ job_id }}">Download narrated .pptx</a>
-  &nbsp;
-  <a class="btn" href="{{ player_url }}">Open web player</a>
+  <div class="result-actions">
+    <a class="btn" href="/download/{{ job_id }}">Download narrated .pptx</a>
+    <a class="btn btn-ghost" href="{{ player_url }}">Open web player</a>
+  </div>
+
+  <p class="muted" style="font-size:.85rem;border-top:1px solid var(--border);padding-top:1rem;margin-top:.5rem;">
+    The downloaded deck has narration embedded per slide and will auto-advance when each clip
+    finishes — open it in PowerPoint or Keynote and start the slideshow. The web player works
+    in any browser.
+  </p>
+</div>
+
+<p style="margin-top:1.5rem;">
+  <a href="/" style="color:var(--primary);font-weight:500;text-decoration:none;">
+    ← Narrate another deck
+  </a>
 </p>
-
-<p class="muted">The downloaded deck has narration embedded per slide and will
-auto-advance when each clip finishes &mdash; open it in PowerPoint or Keynote
-and start the slideshow. The web player works in any browser and pairs each
-slide image with its audio clip.</p>
-
-<p><a href="/">&larr; Narrate another deck</a></p>
 {% endblock %}

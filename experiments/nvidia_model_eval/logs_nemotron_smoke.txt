@@ -1,0 +1,2 @@
+OK  slide_000.png  (10.3s, 1399 chars)
+OK  slide_001.png  (5.7s, 886 chars)

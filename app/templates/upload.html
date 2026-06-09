@@ -1,24 +1,27 @@
 {% extends "_base.html" %}
 {% block body %}
-<h1>PPT Narrator</h1>
-<p class="muted">Upload a .pptx and get back a narrated version: an AI drafts a script
-per slide (it sees the slide image, so it can describe charts and photos too),
-you review/edit, then it generates audio and produces a narrated .pptx plus a
-web player.</p>
+<div class="card" style="display:flex;gap:2rem;align-items:center;flex-wrap:wrap;">
+  <img src="/static/brand/dr-mira.svg" alt="Dr. Mira" style="width:130px;flex-shrink:0;align-self:flex-start;margin-top:.25rem;">
+  <div style="flex:1;min-width:260px;">
+    <h1>PPT Narrator</h1>
+    <p class="muted" style="margin-bottom:1.5rem;">
+      Upload a <strong>.pptx</strong> and get back a narrated version. AI drafts a spoken script
+      per slide — it sees the slide image, so it can describe charts and diagrams too.
+      You review &amp; edit, then it generates audio and produces a narrated deck plus a web player.
+    </p>
 
-<form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data">
-  <input type="file" name="file" accept=".pptx" required>
-  <button type="submit">Upload &amp; draft narration</button>
-</form>
+    <form action="/upload" method="post" enctype="multipart/form-data">
+      <div style="display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;">
+        <input type="file" name="file" accept=".pptx" required
+               style="font:inherit;font-size:.95rem;color:var(--text);">
+        <button type="submit">Upload &amp; draft narration →</button>
+      </div>
+    </form>
 
-<div id="spinner">
-  <p>Rendering slides and drafting narration with GPT-4o&hellip; this can take a
-  minute or two depending on slide count.</p>
+    <p class="muted" style="margin-top:1.25rem;font-size:.82rem;">
+      <img src="/static/brand/icons/stopwatch.svg" alt="" style="width:14px;vertical-align:middle;margin-right:.3rem;">
+      Typically 1–3 minutes depending on slide count. Live progress shown during generation.
+    </p>
+  </div>
 </div>
-
-<script>
-  document.getElementById('uploadForm').addEventListener('submit', () => {
-    document.getElementById('spinner').classList.add('active');
-  });
-</script>
 {% endblock %}

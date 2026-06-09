@@ -1,28 +1,27 @@
 {% extends "_base.html" %}
 {% block body %}
-<h1>Review narration scripts</h1>
-<p class="muted">Edit any script before it's converted to speech &mdash; this is
-your chance to fix wording, tone, or anything the AI misread, without burning
-TTS calls on drafts you'd change anyway.</p>
+<div style="display:flex;align-items:center;gap:.75rem;margin-bottom:.4rem;">
+  <img src="/static/brand/icons/checklist.svg" alt="" style="width:32px;">
+  <h1 style="margin:0;">Review narration scripts</h1>
+</div>
+<p class="muted" style="margin-bottom:1.75rem;">
+  Edit any script before it's converted to speech — fix wording, tone, or anything the AI misread.
+  This is your chance to get it right without burning extra TTS calls on drafts you'd change anyway.
+</p>
 
-<form id="reviewForm" action="/review/{{ job_id }}" method="post">
+<form action="/review/{{ job_id }}" method="post">
   {% for row in rows %}
   <div class="slide-row">
-    <img src="{{ row.image_url }}" alt="Slide {{ row.index + 1 }}">
+    <div class="slide-thumb">
+      <img src="{{ row.image_url }}" alt="Slide {{ row.index + 1 }}">
+      <p class="slide-num">Slide {{ row.index + 1 }}</p>
+    </div>
     <textarea name="script_{{ row.index }}">{{ row.script }}</textarea>
   </div>
   {% endfor %}
-  <button type="submit">Generate narration audio &amp; build outputs</button>
+
+  <div style="margin-top:1.5rem;">
+    <button type="submit">Generate narration audio →</button>
+  </div>
 </form>
-
-<div id="spinner">
-  <p>Synthesizing speech, embedding audio into the deck, and building the web
-  player&hellip; this can take a few minutes.</p>
-</div>
-
-<script>
-  document.getElementById('reviewForm').addEventListener('submit', () => {
-    document.getElementById('spinner').classList.add('active');
-  });
-</script>
 {% endblock %}

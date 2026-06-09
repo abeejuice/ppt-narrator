@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 .env
 jobs/
+.DS_Store
+.claude/
+experiments/.env
+experiments/venv/
+experiments/__pycache__/
